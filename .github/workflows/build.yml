@@ -1,0 +1,139 @@
+name: EasyCWMP apk
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build.yml'
+      - 'packages/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: easycwmp
+  cancel-in-progress: true
+
+env:
+  PONWRT_REPO: https://github.com/pbs05/ponwrt.git
+  PONWRT_SHA: f6977f2947eb355b106470354feae3d14868fbdd
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg: [an7581, an7583]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 拉取 PonWrt 源码（固定 commit）
+        run: |
+          set -euxo pipefail
+          git init src
+          cd src
+          git remote add origin "$PONWRT_REPO"
+          git fetch --depth 1 origin "$PONWRT_SHA"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='ponwrt %H %ci'
+          test -f configs/${{ matrix.cfg }}.config
+
+      - name: 缓存 downloads
+        uses: actions/cache@v4
+        with:
+          path: src/dl
+          key: dl-${{ matrix.cfg }}-${{ env.PONWRT_SHA }}
+
+      - name: 安装 feeds
+        run: |
+          set -euxo pipefail
+          cd src
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 放入 easycwmp / libmicroxml 包
+        run: |
+          set -euxo pipefail
+          cp -a packages/easycwmp packages/libmicroxml src/package/
+          test -f src/package/easycwmp/Makefile
+          test -f src/package/easycwmp/Config.in
+          test -f src/package/libmicroxml/Makefile
+
+      - name: 生成配置并校验符号
+        run: |
+          set -euxo pipefail
+          cd src
+          cp configs/${{ matrix.cfg }}.config .config
+          {
+            echo 'CONFIG_PACKAGE_easycwmp=y'
+            echo 'CONFIG_EASYCWMP_SCRIPTS_FULL=y'
+            echo 'CONFIG_EASYCWMP_DATA_MODEL_TR181=y'
+            echo 'CONFIG_EASYCWMP_BACKUP_DATA_FILE=y'
+          } >> .config
+          make defconfig
+          grep -q '^CONFIG_USE_APK=y' .config
+          for s in PACKAGE_easycwmp PACKAGE_libmicroxml PACKAGE_libcurl PACKAGE_curl PACKAGE_libubus PACKAGE_libuci PACKAGE_libubox PACKAGE_libjson-c; do
+            if ! grep -q "^CONFIG_$s=y" .config; then
+              echo "::error::kconfig 丢了 CONFIG_$s（依赖没解析上，包会被静默丢弃）"
+              exit 1
+            fi
+          done
+
+      - name: 编译
+        run: |
+          set -o pipefail
+          cd src
+          make -j"$(nproc)" 2>&1 | tail -n 600
+
+      - name: 收集 apk
+        run: |
+          set -euxo pipefail
+          mkdir -p out
+          find src/bin -type f -name '*.apk' | sort | while read -r f; do
+            case "$f" in
+              *easycwmp*|*libmicroxml*) cp "$f" "out/${{ matrix.cfg }}-$(basename "$f")" ;;
+            esac
+          done
+          ls -l out
+          n=$(find out -name '*.apk' | wc -l)
+          echo "apk count = $n"
+          [ "$n" -ge 2 ] || { echo "::error::没产出 easycwmp/libmicroxml 的 apk"; exit 1; }
+          # 记录 apk 里声明的架构，方便核对和固件是否匹配
+          for f in out/*.apk; do echo "== $f"; tar -tzf "$f" 2>/dev/null | head -3 || true; done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.cfg }}
+          path: out/*.apk
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: rel
+          merge-multiple: false
+      - name: 检查两个目标都有产物
+        run: |
+          set -euxo pipefail
+          find rel -name '*easycwmp*.apk' | grep -q . || { echo '::error::没有 easycwmp apk'; exit 1; }
+          find rel -name '*libmicroxml*.apk' | grep -q . || { echo '::error::没有 libmicroxml apk'; exit 1; }
+          find rel -type f | sort
+          mkdir -p dist
+          find rel -name '*.apk' -exec cp {} dist/ \;
+          ls -l dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: easycwmp-v${{ github.run_number }}
+          name: "EasyCWMP apk #${{ github.run_number }}"
+          body: |
+            源码：pivasoftware/easycwmp master (6094b867, v1.8.6) + pivasoftware/microxml (80a15162)。
+            构建基线：ponwrt f6977f29（内核 6.18 / apk 包管理），用仓库自带 configs/an7581.config、configs/an7583.config。
+            产物：easycwmp-*.apk（TR-069 客户端，TR-181 数据模型、完整脚本）+ libmicroxml-*.apk（其依赖库）。
+            安装：apk add --allow-untrusted *.apk（先装 libmicroxml，再装 easycwmp）。
+          files: dist/*.apk
+          fail-on-unmatched-files: true
