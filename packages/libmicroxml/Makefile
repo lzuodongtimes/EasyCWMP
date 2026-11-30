@@ -4,7 +4,8 @@
 #
 # 上游只提供 configure.in / Makefile.in（无 configure、无 Makefile.am），
 # 走 autotools 会卡在 autoreconf；这里直接按源码编译出 libmicroxml.so，
-# config.h 用 musl 上恒成立的能力宏手写生成。
+# config.h 按上游 config.h.in 的模板生成（必须带基础头文件，
+# 否则 GCC14 会把隐式声明当错误）。
 
 include $(TOPDIR)/rules.mk
 
@@ -33,19 +34,28 @@ define Package/libmicroxml/description
   Small XML parsing library used by EasyCWMP (fork of Mini-XML).
 endef
 
-TARGET_CFLAGS += -ffunction-sections -fdata-sections
+TARGET_CFLAGS += -ffunction-sections -fdata-sections -D_GNU_SOURCE
 
 define Build/Compile
+	rm -f $(PKG_BUILD_DIR)/config.h
 	printf '%s\n' \
-		'#define MICROXML_VERSION "microxml v1.0"' \
+		'/* generated config.h for microxml (musl / openwrt target) */' \
+		'#include <stdio.h>' \
+		'#include <stdlib.h>' \
+		'#include <string.h>' \
+		'#include <stdarg.h>' \
+		'#include <ctype.h>' \
+		'#define MXML_VERSION "microxml v1.0"' \
+		'#define HAVE_LONG_LONG 1' \
 		'#define HAVE_SNPRINTF 1' \
 		'#define HAVE_VSNPRINTF 1' \
 		'#define HAVE_STRDUP 1' \
-		'#define HAVE_LONG_LONG 1' \
 		'#define HAVE_PTHREAD_H 1' \
+		'extern char *_mxml_strdupf(const char *, ...);' \
+		'extern char *_mxml_vstrdupf(const char *, va_list);' \
 		> $(PKG_BUILD_DIR)/config.h
 	cd $(PKG_BUILD_DIR) && \
-	$(TARGET_CC) $(TARGET_CFLAGS) -I. -fPIC -shared \
+	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu99 -I. -fPIC -shared \
 		-Wl,-soname,libmicroxml.so \
 		-o libmicroxml.so mxml-*.c \
 		$(TARGET_LDFLAGS) -lpthread
