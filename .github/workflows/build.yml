@@ -81,11 +81,24 @@ jobs:
             fi
           done
 
-      - name: 编译
+      - name: 编译工具链
         run: |
           set -o pipefail
           cd src
-          make -j"$(nproc)" 2>&1 | tail -n 600
+          make -j"$(nproc)" tools toolchain
+
+      - name: 预编 libmicroxml（早失败早暴露）
+        run: |
+          set -euxo pipefail
+          cd src
+          make -j"$(nproc)" package/libmicroxml/compile
+          ls -l build_dir/target-*/libmicroxml-*/libmicroxml.so
+
+      - name: 全量编译
+        run: |
+          set -o pipefail
+          cd src
+          make -j"$(nproc)"
 
       - name: 收集 apk
         run: |
