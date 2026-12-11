@@ -31,7 +31,7 @@ define Package/easycwmp
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=CWMP client (TR-069)
-  DEPENDS:=+libubus +libuci +libubox +libmicroxml +libjson-c +libcurl +curl
+  DEPENDS:=+libubus +libuci +libubox +libblobmsg-json +libmicroxml +libjson-c +libcurl +curl
 endef
 
 define Package/easycwmp/description
