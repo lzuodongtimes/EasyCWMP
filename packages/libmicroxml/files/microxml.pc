@@ -1,0 +1,10 @@
+prefix=/usr
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: microxml
+Description: micro XML library (Mini-XML fork)
+Version: 1.0
+Libs: -L${libdir} -lmicroxml
+Cflags: -I${includedir}
