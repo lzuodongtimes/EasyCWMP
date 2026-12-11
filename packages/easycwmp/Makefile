@@ -43,8 +43,11 @@ define Package/easycwmp/config
   source "$(SOURCE)/Config.in"
 endef
 
-TARGET_CFLAGS += -D_GNU_SOURCE
-TARGET_LDFLAGS += -Wl,-rpath-link=$(STAGING_DIR)/usr/lib
+# cwmp.h 里 event_code_array 是不带 extern 的数组声明，被 13 个 .c 包含；
+# GCC10+ 默认 -fno-common 会把这类 tentative 定义判成 multiple definition，
+# 这里沿用老配方保留 -fcommon，链接再兜一道 --allow-multiple-definition。
+TARGET_CFLAGS += -D_GNU_SOURCE -fcommon
+TARGET_LDFLAGS += -Wl,--allow-multiple-definition -Wl,-rpath-link=$(STAGING_DIR)/usr/lib
 
 CONFIGURE_ARGS += \
 	--with-uci-include-path=$(STAGING_DIR)/usr/include \
