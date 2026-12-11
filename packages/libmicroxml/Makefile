@@ -67,9 +67,10 @@ define Package/libmicroxml/install
 endef
 
 define Build/InstallDev
-	$(INSTALL_DIR) $(1)/usr/include $(1)/usr/lib
+	$(INSTALL_DIR) $(1)/usr/include $(1)/usr/lib $(1)/usr/lib/pkgconfig
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/microxml.h $(1)/usr/include/microxml.h
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/libmicroxml.so $(1)/usr/lib/libmicroxml.so
+	$(INSTALL_DATA) ./files/microxml.pc $(1)/usr/lib/pkgconfig/microxml.pc
 endef
 
 $(eval $(call BuildPackage,libmicroxml))
