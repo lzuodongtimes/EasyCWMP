@@ -85,7 +85,15 @@ jobs:
         run: |
           set -o pipefail
           cd src
-          make -j"$(nproc)"
+          if ! make -j"$(nproc)"; then
+            echo "::warning::并行全量编译失败，转单线程 V=s 重编两个目标包取详细报错"
+            for p in libmicroxml easycwmp; do
+              echo "===== $p V=s ====="
+              make -j1 "package/$p/compile" V=s || true
+            done
+            echo "::error::全量编译失败（上面 V=s 日志含真实报错）"
+            exit 1
+          fi
 
       - name: 收集 apk
         run: |
