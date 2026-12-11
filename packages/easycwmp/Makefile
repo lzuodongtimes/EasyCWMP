@@ -47,7 +47,9 @@ endef
 # GCC10+ 默认 -fno-common 会把这类 tentative 定义判成 multiple definition，
 # 这里沿用老配方保留 -fcommon，链接再兜一道 --allow-multiple-definition。
 TARGET_CFLAGS += -D_GNU_SOURCE -fcommon
-TARGET_LDFLAGS += -Wl,--allow-multiple-definition -Wl,-rpath-link=$(STAGING_DIR)/usr/lib
+# ubus.c 用 blobmsg_*、easycwmp.c/http.c 用 uloop/usock，链接显式带上
+# libubox 与 libblobmsg_json，避免 unresolved symbol。
+TARGET_LDFLAGS += -Wl,--allow-multiple-definition -Wl,-rpath-link=$(STAGING_DIR)/usr/lib -lubox -lblobmsg_json
 
 CONFIGURE_ARGS += \
 	--with-uci-include-path=$(STAGING_DIR)/usr/include \
