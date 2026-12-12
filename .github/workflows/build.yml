@@ -74,6 +74,8 @@ jobs:
           } >> .config
           make defconfig
           grep -q '^CONFIG_USE_APK=y' .config
+          # libmicroxml 仍需在编包阶段进 staging 供 easycwmpd 链接（PKG_BUILD_DEPENDS），
+          # 但不单独发布其 apk。
           for s in PACKAGE_easycwmp PACKAGE_libmicroxml PACKAGE_libcurl PACKAGE_curl PACKAGE_libubus PACKAGE_libuci PACKAGE_libubox PACKAGE_libjson-c; do
             if ! grep -q "^CONFIG_$s=y" .config; then
               echo "::error::kconfig 丢了 CONFIG_$s（依赖没解析上，包会被静默丢弃）"
@@ -99,15 +101,16 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p out
+          # 只收 easycwmp 主包；libmicroxml.so 已并入主包 /usr/lib，不再单独发布独立库包。
           find src/bin -type f -name '*.apk' | sort | while read -r f; do
             case "$f" in
-              *easycwmp*|*libmicroxml*) cp "$f" "out/${{ matrix.cfg }}-$(basename "$f")" ;;
+              *easycwmp*) cp "$f" "out/${{ matrix.cfg }}-$(basename "$f")" ;;
             esac
           done
           ls -l out
           n=$(find out -name '*.apk' | wc -l)
           echo "apk count = $n"
-          [ "$n" -ge 2 ] || { echo "::error::没产出 easycwmp/libmicroxml 的 apk"; exit 1; }
+          [ "$n" -eq 1 ] || { echo "::error::每个架构应只产出 1 个 easycwmp apk（含并入的 microxml.so）"; exit 1; }
           # 记录 apk 里声明的架构，方便核对和固件是否匹配
           for f in out/*.apk; do echo "== $f"; tar -tzf "$f" 2>/dev/null | head -3 || true; done
 
@@ -125,14 +128,17 @@ jobs:
         with:
           path: rel
           merge-multiple: false
-      - name: 检查两个目标都有产物
+      - name: 检查目标产物
         run: |
           set -euxo pipefail
           find rel -name '*easycwmp*.apk' | grep -q . || { echo '::error::没有 easycwmp apk'; exit 1; }
-          find rel -name '*libmicroxml*.apk' | grep -q . || { echo '::error::没有 libmicroxml apk'; exit 1; }
+          # 不应再出现独立 libmicroxml 包：它的 .so 应已并入 easycwmp 主包。
+          if find rel -name '*libmicroxml*.apk' | grep -q .; then
+            echo '::error::仍在发布独立 libmicroxml 包，应已并入 easycwmp 主包'; exit 1
+          fi
           find rel -type f | sort
           mkdir -p dist
-          find rel -name '*.apk' -exec cp {} dist/ \;
+          find rel -name '*easycwmp*.apk' -exec cp {} dist/ \;
           ls -l dist
       - uses: softprops/action-gh-release@v2
         with:
@@ -141,7 +147,7 @@ jobs:
           body: |
             源码：pivasoftware/easycwmp master (6094b867, v1.8.6) + pivasoftware/microxml (80a15162)。
             构建基线：ponwrt f6977f29（内核 6.18 / apk 包管理），用仓库自带 configs/an7581.config、configs/an7583.config。
-            产物：easycwmp-*.apk（TR-069 客户端，TR-181 数据模型、完整脚本）+ libmicroxml-*.apk（其依赖库）。
-            安装：apk add --allow-untrusted *.apk（先装 libmicroxml，再装 easycwmp）。
+            产物：单 easycwmp-*.apk（TR-069 客户端，TR-181 数据模型、完整脚本；运行所需 libmicroxml.so 已并入包内 /usr/lib）。
+            安装：apk add --allow-untrusted easycwmp-*.apk（单包，无需另装依赖库）。
           files: dist/*.apk
           fail-on-unmatched-files: true
