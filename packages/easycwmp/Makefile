@@ -18,6 +18,11 @@ PKG_FIXUP:=autoreconf
 PKG_LICENSE:=GPL-2.0-only
 PKG_LICENSE_FILES:=COPYING
 
+# microxml 只作为编译期依赖：先把它编进 staging_dir（头文件 + 库 + .pc）
+# 供 easycwmpd 链接；不写进运行时 Depends。最终 libmicroxml.so 会被物理
+# 拷进本包 /usr/lib，不再单独发布 libmicroxml apk。
+PKG_BUILD_DEPENDS:=libmicroxml
+
 PKG_CONFIG_DEPENDS:= \
 	CONFIG_EASYCWMP_DEBUG \
 	CONFIG_EASYCWMP_DEVEL \
@@ -31,12 +36,16 @@ define Package/easycwmp
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=CWMP client (TR-069)
-  DEPENDS:=+libubus +libuci +libubox +libblobmsg-json +libmicroxml +libjson-c +libcurl +curl
+  DEPENDS:=+libubus +libuci +libubox +libblobmsg-json +libjson-c +libcurl +curl
 endef
 
 define Package/easycwmp/description
   EasyCWMP is an open source implementation of the CWMP (TR-069)
   client protocol (CPE side).
+
+  本包已把运行所需的 libmicroxml.so 并入 /usr/lib，单 apk 即可安装运行，
+  不再依赖独立的 libmicroxml 包。microxml 上游许可证 LGPL-2.1-or-later，
+  源码见 pivasoftware/microxml。
 endef
 
 define Package/easycwmp/config
@@ -82,6 +91,10 @@ define Package/easycwmp/install
 	$(INSTALL_CONF) $(PKG_BUILD_DIR)/ext/openwrt/config/easycwmp $(1)/etc/config/easycwmp
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/ext/openwrt/init.d/easycwmpd $(1)/etc/init.d/easycwmpd
+	# 把编译期编出的 microxml 共享库并入本包，运行时不再依赖独立 libmicroxml 包。
+	$(INSTALL_DIR) $(1)/usr/lib
+	[ -f "$(STAGING_DIR)/usr/lib/libmicroxml.so" ] || { echo "::error::staging 里没有 libmicroxml.so，无法并入 easycwmp 包"; exit 1; }
+	$(INSTALL_DATA) $(STAGING_DIR)/usr/lib/libmicroxml.so $(1)/usr/lib/libmicroxml.so
 ifeq ($(CONFIG_EASYCWMP_BACKUP_DATA_FILE),y)
 	$(INSTALL_DIR) $(1)/etc/easycwmp
 endif
