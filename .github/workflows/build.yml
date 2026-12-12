@@ -68,6 +68,9 @@ jobs:
           cp configs/${{ matrix.cfg }}.config .config
           {
             echo 'CONFIG_PACKAGE_easycwmp=y'
+            # libmicroxml 不再是 easycwmp 的运行时依赖（.so 已并入主包），
+            # 但仍需在编包阶段编译入 staging 供 easycwmpd 链接，故这里手动选中。
+            echo 'CONFIG_PACKAGE_libmicroxml=y'
             echo 'CONFIG_EASYCWMP_SCRIPTS_FULL=y'
             echo 'CONFIG_EASYCWMP_DATA_MODEL_TR181=y'
             echo 'CONFIG_EASYCWMP_BACKUP_DATA_FILE=y'
